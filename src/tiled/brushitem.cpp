@@ -20,9 +20,12 @@
 
 #include "brushitem.h"
 
+#include "geometry.h"
 #include "map.h"
 #include "mapdocument.h"
+#include "mapobject.h"
 #include "maprenderer.h"
+#include "objectgroup.h"
 #include "painttilelayer.h"
 #include "tile.h"
 #include "tilelayer.h"
@@ -31,6 +34,8 @@
 #include <QPainter>
 #include <QStyleOptionGraphicsItem>
 #include <QUndoStack>
+
+#include <algorithm>
 
 using namespace Tiled;
 
@@ -184,10 +189,52 @@ void BrushItem::paint(QPainter *painter,
         painter->setOpacity(opacity);
     } else if (mMap) {
         const qreal opacity = painter->opacity();
-        painter->setOpacity(0.75);
-        LayerIterator it(mMap.data(), Layer::TileLayerType);
-        while (auto tileLayer = static_cast<TileLayer*>(it.next()))
-            renderer->drawTileLayer(painter, tileLayer, option->exposedRect);
+
+        LayerIterator it(mMap.data());
+        while (Layer *layer = it.next()) {
+            switch (layer->layerType()) {
+            case Layer::TileLayerType:
+                painter->setOpacity(0.75);
+                renderer->drawTileLayer(painter,
+                                        static_cast<TileLayer*>(layer),
+                                        option->exposedRect);
+                break;
+            case Layer::ObjectGroupType: {
+                auto objectGroup = static_cast<ObjectGroup*>(layer);
+                QList<MapObject*> objects = objectGroup->objects();
+
+                if (objectGroup->drawOrder() == ObjectGroup::TopDownOrder) {
+                    std::stable_sort(objects.begin(), objects.end(),
+                                     [] (const MapObject *a, const MapObject *b) {
+                        return a->y() < b->y();
+                    });
+                }
+
+                for (const MapObject *object : std::as_const(objects)) {
+                    if (!object->isVisible())
+                        continue;
+
+                    const bool rotated = object->rotation() != qreal(0);
+                    if (rotated) {
+                        painter->save();
+                        painter->setTransform(rotateAt(renderer->pixelToScreenCoords(object->position()),
+                                                       object->rotation()),
+                                              true);
+                    }
+
+                    painter->setOpacity(0.75 * object->opacity());
+                    renderer->drawMapObject(painter, object, object->effectiveColors());
+
+                    if (rotated)
+                        painter->restore();
+                }
+                break;
+            }
+            default:
+                break;
+            }
+        }
+
         painter->setOpacity(opacity);
     }
 
@@ -222,6 +269,20 @@ void BrushItem::updateBoundingRect()
         drawMargins.setRight(drawMargins.right() - tileSize.width());
     } else if (mMap) {
         drawMargins = mMap->drawMargins();
+
+        // Take into account the space taken up by any objects
+        const MapRenderer *renderer = mMapDocument->renderer();
+        LayerIterator it(mMap.data(), Layer::ObjectGroupType);
+        while (auto objectGroup = static_cast<ObjectGroup*>(it.next())) {
+            for (const MapObject *object : objectGroup->objects()) {
+                QRectF objectRect = renderer->boundingRect(object);
+                if (object->rotation() != qreal(0)) {
+                    objectRect = rotateAt(renderer->pixelToScreenCoords(object->position()),
+                                          object->rotation()).mapRect(objectRect);
+                }
+                mBoundingRect |= objectRect;
+            }
+        }
     } else {
         return;
     }

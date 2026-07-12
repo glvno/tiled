@@ -126,7 +126,6 @@ void ScriptedTool::setPreview(EditableMap *editableMap)
         ScriptManager::instance().throwNullArgError(0);
         return;
     }
-    // todo: filter any non-tilelayers out of the map?
     auto map = editableMap->map()->clone();
     brushItem()->setMap(SharedMap { map.release() });
 }

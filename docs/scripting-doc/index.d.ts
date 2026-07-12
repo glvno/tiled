@@ -4668,7 +4668,9 @@ interface Tool extends ToolDefinition {
   readonly selectedTile: Tile | null;
 
   /**
-   * Get or set the preview for tile layer edits.
+   * Get or set the preview for tile layer and object layer edits. Tile
+   * layers and the objects on object layers in the assigned map are
+   * rendered on top of the current map while the tool is active.
    *
    * When getting or setting this property, a copy is made. To modify the
    * preview, you need to assign a changed {@link TileMap} instance to this
